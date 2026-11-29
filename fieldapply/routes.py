@@ -14,10 +14,12 @@ COMMANDS = {
     "channel-open": publication.open_channel,
     "publish": publication.publish,
     "subscribe": publication.subscribe,
+    "pair-subscribe": publication.pair_subscribe,
     "consume": publication.consume,
+    "pair-consume": publication.pair_consume,
 }
 PROJECTIONS = (
     "schema_contracts", "schema_views", "schema_bindings", "objects", "field_values", "field_claims",
     "apply_attempts", "transfer_plans", "transfer_authorizations", "publication_channels", "releases",
-    "subscriptions", "deliveries",
+    "release_pairings", "pairing_ranges", "subscriptions", "pair_subscriptions", "deliveries", "pair_skips",
 )

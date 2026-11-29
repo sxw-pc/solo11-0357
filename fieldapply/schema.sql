@@ -50,3 +50,26 @@ CREATE TABLE deliveries (
     PRIMARY KEY(channel,consumer,serial), FOREIGN KEY(channel,consumer) REFERENCES subscriptions(channel,consumer),
     FOREIGN KEY(channel,serial) REFERENCES releases(channel,serial)
 );
+CREATE TABLE release_pairings (
+    channel TEXT NOT NULL, serial INTEGER NOT NULL,
+    route_channel TEXT NOT NULL REFERENCES publication_channels(channel),
+    field TEXT NOT NULL, allowed TEXT NOT NULL,
+    PRIMARY KEY(channel,serial), FOREIGN KEY(channel,serial) REFERENCES releases(channel,serial)
+);
+CREATE TABLE pairing_ranges (
+    channel TEXT NOT NULL, serial INTEGER NOT NULL, route_serial INTEGER NOT NULL,
+    PRIMARY KEY(channel,serial,route_serial),
+    FOREIGN KEY(channel,serial) REFERENCES release_pairings(channel,serial)
+);
+CREATE TABLE pair_subscriptions (
+    frontend TEXT NOT NULL, consumer TEXT NOT NULL, route TEXT NOT NULL,
+    PRIMARY KEY(frontend,consumer), UNIQUE(route,consumer),
+    FOREIGN KEY(frontend,consumer) REFERENCES subscriptions(channel,consumer),
+    FOREIGN KEY(route,consumer) REFERENCES subscriptions(channel,consumer)
+);
+CREATE TABLE pair_skips (
+    channel TEXT NOT NULL, consumer TEXT NOT NULL, serial INTEGER NOT NULL, reason TEXT NOT NULL,
+    PRIMARY KEY(channel,consumer,serial),
+    FOREIGN KEY(channel,consumer) REFERENCES subscriptions(channel,consumer),
+    FOREIGN KEY(channel,serial) REFERENCES releases(channel,serial)
+);
