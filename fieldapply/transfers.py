@@ -94,3 +94,41 @@ def authorize(db, plan, obj, recipient, current, desired):
 
 def consume(db, plan):
     db.execute("UPDATE transfer_plans SET state='consumed' WHERE plan=?", (plan,))
+
+
+def authorized_scope(db, definition, gate_path):
+    """Load a fully approved exclusive scope that covers the channel gate."""
+    need(definition["mode"] == "exclusive", "shared_succession_unsupported")
+    scope = defaultdict(set)
+    pending = []
+    for item in many(db, "SELECT path,donor,approved FROM transfer_authorizations WHERE plan=? "
+                     "ORDER BY path,donor", (definition["plan"],)):
+        scope[item["path"]].add(item["donor"])
+        if not item["approved"]:
+            pending.append({"path": json.loads(item["path"]), "donor": item["donor"]})
+    need(not pending, "approvals_missing", pending=pending)
+    need(gate_path in scope, "gate_outside_scope", gate_path=json.loads(gate_path))
+    return set(scope)
+
+
+def exclusive_swap(db, obj, scope_paths, prior_owner, next_owner):
+    """Move every scoped exclusive claim to the successor and advance revision.
+
+    The current owner set is re-read from the ledger at commit time, so a
+    succession interrupted after lease selection cannot overwrite claims that
+    changed while the request was unanswered.
+    """
+    name = obj["object_id"]
+    for path in sorted(scope_paths):
+        value = one(db, "SELECT value FROM field_values WHERE object_id=? AND path=?", (name, path))
+        need(value is not None, "succession_invalidated", path=json.loads(path))
+        owners = {row["manager"] for row in many(
+            db, "SELECT manager FROM field_claims WHERE object_id=? AND path=?", (name, path))}
+        need(owners == {prior_owner}, "succession_invalidated",
+             path=json.loads(path), owners=sorted(owners))
+        db.execute("DELETE FROM field_claims WHERE object_id=? AND path=? AND manager=?",
+                   (name, path, prior_owner))
+        db.execute("INSERT INTO field_claims VALUES (?,?,?)", (name, path, next_owner))
+    revision = obj["revision"] + 1
+    db.execute("UPDATE objects SET revision=? WHERE object_id=?", (revision, name))
+    return revision

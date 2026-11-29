@@ -35,7 +35,13 @@ CREATE TABLE transfer_authorizations (
 );
 CREATE TABLE publication_channels (
     channel TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(object_id),
-    gate_manager TEXT NOT NULL, gate_path TEXT NOT NULL, serial INTEGER NOT NULL
+    gate_manager TEXT NOT NULL, gate_path TEXT NOT NULL, serial INTEGER NOT NULL,
+    lease_dir TEXT NOT NULL, lease_generation INTEGER NOT NULL
+);
+CREATE TABLE publisher_successions (
+    request_id TEXT PRIMARY KEY, channel TEXT NOT NULL REFERENCES publication_channels(channel),
+    plan TEXT NOT NULL REFERENCES transfer_plans(plan), prior_manager TEXT NOT NULL,
+    next_manager TEXT NOT NULL, revision INTEGER NOT NULL, lease_generation INTEGER NOT NULL
 );
 CREATE TABLE releases (
     channel TEXT NOT NULL REFERENCES publication_channels(channel), serial INTEGER NOT NULL,

@@ -12,12 +12,13 @@ COMMANDS = {
     "transfer-approve": transfers.approve,
     "transfer-revoke": transfers.revoke,
     "channel-open": publication.open_channel,
+    "publisher-takeover": publication.publisher_takeover,
     "publish": publication.publish,
     "subscribe": publication.subscribe,
     "consume": publication.consume,
 }
 PROJECTIONS = (
     "schema_contracts", "schema_views", "schema_bindings", "objects", "field_values", "field_claims",
-    "apply_attempts", "transfer_plans", "transfer_authorizations", "publication_channels", "releases",
-    "subscriptions", "deliveries",
+    "apply_attempts", "transfer_plans", "transfer_authorizations", "publication_channels",
+    "publisher_successions", "releases", "subscriptions", "deliveries",
 )

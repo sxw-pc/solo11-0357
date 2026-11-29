@@ -15,11 +15,18 @@ class LedgerCase(unittest.TestCase):
         db = self.enterContext(closing(connect(path)))
         initialize(db)
         count = itertools.count(1)
+        self.lease_root = str(Path(temp) / "leases")
 
         def call(kind, **payload):
             return dispatch(db, f"command-{next(count):03}", kind, payload)
 
         return db, path, call
+
+    def lease_dir(self, channel="stable"):
+        return f"{self.lease_root}/{channel}"
+
+    def named(self, request_id, kind, **payload):
+        return dispatch(self.db, request_id, kind, payload)
 
     def setUp(self):
         self.db, self.path, self.call = self.open_ledger()

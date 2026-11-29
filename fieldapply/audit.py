@@ -3,9 +3,12 @@
 import json
 import sqlite3
 from contextlib import closing
+from tempfile import TemporaryDirectory
 
-from .store import connect, dispatch, initialize, many, transaction
-from .validation import Rejected, loads, need
+from . import leases
+from .store import (connect, dispatch, initialize, many, one, replay_dispatch, replay_mode,
+                    transaction)
+from .validation import Rejected, encode, loads, need
 
 BOOK = ("command_journal", "command_outputs", "command_tip")
 
@@ -39,16 +42,35 @@ def audit(path):
             with closing(connect(":memory:")) as rebuilt:
                 initialize(rebuilt)
                 commands = rows(original, "command_journal")
-                for index, command in enumerate(commands, 1):
-                    if command["seq"] != index:
-                        differences.append({"table": "command_journal", "missing_sequence": index})
-                        break
+                with TemporaryDirectory(prefix="lease-replay-") as replay_dir:
+                    tokens = (replay_mode.set(True), leases.replay_root.set(replay_dir))
                     try:
-                        dispatch(rebuilt, command["request_id"], command["kind"], loads(command["payload"]))
-                    except (Rejected, ValueError, sqlite3.Error) as error:
-                        differences.append({"table": "command_journal", "sequence": index,
-                                            "error": str(error)})
-                        break
+                        for index, command in enumerate(commands, 1):
+                            if command["seq"] != index:
+                                differences.append({"table": "command_journal", "missing_sequence": index})
+                                break
+                            stored = one(
+                                original,
+                                "SELECT outcome FROM command_outputs WHERE seq=?", (index,))
+                            if stored is None:
+                                differences.append({"table": "command_outputs", "missing_sequence": index})
+                                break
+                            stored_outcome = loads(stored["outcome"])
+                            try:
+                                rebuilt_outcome = replay_dispatch(
+                                    rebuilt, command["request_id"], command["kind"],
+                                    loads(command["payload"]), stored_outcome)
+                            except (Rejected, ValueError, OSError, sqlite3.Error) as error:
+                                differences.append({"table": "command_journal", "sequence": index,
+                                                    "error": f"{type(error).__name__}: {error}"})
+                                break
+                            if rebuilt_outcome != stored_outcome:
+                                differences.append({"table": "command_outputs", "sequence": index,
+                                                    "stored": stored_outcome, "rebuilt": rebuilt_outcome})
+                                break
+                    finally:
+                        replay_mode.reset(tokens[0])
+                        leases.replay_root.reset(tokens[1])
                 for name in (*PROJECTIONS, *BOOK):
                     expected = rows(rebuilt, name)
                     actual = rows(original, name)

@@ -1,7 +1,7 @@
 """A checkout workload with independent app and release managers."""
 
 from .audit import demo_outputs
-from .store import dispatch, one
+from .store import database_dir, dispatch, one
 from .validation import need
 
 IMAGE = ["list", "containers", "checkout", "image"]
@@ -49,6 +49,7 @@ def demo(db):
     tip = one(db, "SELECT last_seq FROM command_tip WHERE singleton=1")
     need(tip["last_seq"] == 0, "demo_requires_empty_ledger")
     serial = 0
+    lease_dir = f"{database_dir(db)}/leases/stable"
 
     def call(kind, **payload):
         nonlocal serial
@@ -61,7 +62,8 @@ def demo(db):
     ]}})
     declare(call, "ops-1", "ops", 1, {"count": 2}, "operator")
     declare(call, "release-conflict", "release", 2, {"units": [{"id": "checkout", "artifact": "green"}]}, "operator")
-    call("channel-open", channel="stable", object_id="checkout", gate_manager="release", gate_path=IMAGE)
+    call("channel-open", channel="stable", object_id="checkout", gate_manager="release",
+         gate_path=IMAGE, lease_dir=lease_dir)
     call("subscribe", channel="stable", consumer="runner")
     call("publish", channel="stable", revision=2, publisher="release")
     propose(call, "handoff", 2)

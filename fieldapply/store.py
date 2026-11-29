@@ -4,9 +4,18 @@ import hashlib
 import json
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .validation import Rejected, encode, identifier, loads
+
+# The active journal request id and replay guard, consumed by the lease layer.
+current_request = ContextVar("current_request", default=None)
+replay_mode = ContextVar("replay_mode", default=False)
+# During audit replay this carries the originally stored outcome of the
+# command being reconstructed, so commands whose durable fact lives outside
+# the journal (lease selection) can still be rebuilt deterministically.
+replay_outcome = ContextVar("replay_outcome", default=None)
 
 LEDGER = """
 CREATE TABLE command_journal (
@@ -69,8 +78,32 @@ def one(db, sql, args=()):
     return dict(row) if row is not None else None
 
 
+def database_dir(db):
+    """Directory holding the main SQLite file (the in-memory case is None)."""
+    for row in db.execute("PRAGMA database_list"):
+        if row[1] == "main":
+            source = row[2]
+            if source:
+                return str(Path(source).resolve().parent)
+    return None
+
+
 def many(db, sql, args=()):
     return [dict(row) for row in db.execute(sql, args)]
+
+
+def replay_dispatch(db, request_id, kind, payload, stored_outcome):
+    """Reconstruct one journaled command using its originally stored outcome.
+
+    Commands whose durable selection happened outside the journal (the local
+    lease directory) need the stored outcome to choose the same branch again.
+    The outcome is exposed through a context variable and never re-decided.
+    """
+    token = replay_outcome.set(stored_outcome)
+    try:
+        return dispatch(db, request_id, kind, payload)
+    finally:
+        replay_outcome.reset(token)
 
 
 def fingerprint(previous, seq, request_id, kind, payload):
@@ -96,6 +129,7 @@ def dispatch(db, request_id, kind, payload):
         tip = one(db, "SELECT * FROM command_tip WHERE singleton=1")
         seq = tip["last_seq"] + 1
         db.execute("SAVEPOINT business")
+        token = current_request.set(request_id)
         try:
             if kind not in COMMANDS:
                 raise Rejected("unknown_command", command=kind)
@@ -103,6 +137,8 @@ def dispatch(db, request_id, kind, payload):
         except Rejected as error:
             db.execute("ROLLBACK TO business")
             outcome = error.result
+        finally:
+            current_request.reset(token)
         db.execute("RELEASE business")
         digest = fingerprint(tip["digest"], seq, request_id, kind, raw)
         db.execute("INSERT INTO command_journal VALUES (?,?,?,?,?)", (seq, request_id, kind, raw, digest))
